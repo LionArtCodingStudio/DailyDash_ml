@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pallets SP04</title>
+<style>
+:root{--am:#ffe600;--az:#3483fa;--vd:#00a650;--vm:#f23d4f;--cz:#f5f5f5;--tx:#333}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--cz);color:var(--tx)}
+header{background:var(--am);padding:12px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+header h1{margin:0;font-size:20px}
+nav button{background:none;border:none;padding:8px 14px;font-size:15px;cursor:pointer;border-radius:6px}
+nav button.ativo{background:#fff;font-weight:bold}
+main{padding:20px;max-width:1200px;margin:auto}
+.aba{display:none}.aba.ativa{display:block}
+.card{background:#fff;border-radius:8px;padding:16px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+input,select{padding:10px;font-size:15px;border:1px solid #ccc;border-radius:6px}
+#scan{width:100%;font-size:22px;padding:14px;border:3px solid var(--az)}
+.btn{padding:10px 16px;border:none;border-radius:6px;font-size:14px;cursor:pointer;color:#fff;background:var(--az)}
+.btn.vd{background:var(--vd)}.btn.vm{background:var(--vm)}.btn.cz{background:#888}
+.btn.peq{padding:5px 10px;font-size:12px}
+.msg{padding:12px;border-radius:6px;margin-top:10px;font-weight:bold;display:none}
+.msg.ok{display:block;background:#e6f7ee;color:var(--vd)}
+.msg.erro{display:block;background:#fde8ea;color:var(--vm)}
+.msg.info{display:block;background:#e8f1fe;color:var(--az)}
+.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border-radius:8px;padding:16px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.kpi b{display:block;font-size:28px;margin-top:4px}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:8px 10px;border-bottom:1px solid #eee;text-align:left;font-size:14px}
+th{background:#fafafa}
+.tag{padding:3px 8px;border-radius:10px;font-size:12px;font-weight:bold;color:#fff}
+.tag.montagem{background:var(--az)}.tag.fechado{background:#f5a623}.tag.expedido{background:var(--vd)}
+.vazio{color:#999;font-style:italic}
+label{display:block;font-size:13px;margin:10px 0 4px}
+.grande{font-size:26px;font-weight:bold}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pallets SP04</h1>
+  <nav>
+    <button data-aba="montagem" class="ativo">Montagem</button>
+    <button data-aba="lista">Pallets</button>
+    <button data-aba="config">Configuração</button>
+  </nav>
+</header>
+
+<main>
+  <!-- MONTAGEM -->
+  <section id="montagem" class="aba ativa">
+    <div class="card">
+      <input id="scan" placeholder="Bipe o pallet ou o volume..." autocomplete="off">
+      <div id="msg" class="msg"></div>
+    </div>
+    <div class="card" id="ativo"></div>
+  </section>
+
+  <!-- LISTA -->
+  <section id="lista" class="aba">
+    <div class="kpis">
+      <div class="kpi">Em montagem<b id="kMont">0</b></div>
+      <div class="kpi">Fechados<b id="kFech">0</b></div>
+      <div class="kpi">Expedidos<b id="kExp">0</b></div>
+      <div class="kpi">Total de volumes<b id="kVol">0</b></div>
+    </div>
+    <div class="card linha">
+      <input id="busca" placeholder="Buscar pallet, doca, destino...">
+      <select id="filtro">
+        <option value="">Todos os status</option>
+        <option value="montagem">Montagem</option>
+        <option value="fechado">Fechado</option>
+        <option value="expedido">Expedido</option>
+      </select>
+      <button class="btn" id="btnAtualizar">Atualizar</button>
+      <button class="btn vd" id="btnCsv">Exportar CSV</button>
+    </div>
+    <div class="card" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Pallet</th><th>Status</th><th>Volumes</th><th>Doca</th><th>Destino</th><th>Responsável</th><th>Aberto em</th><th>Fechado em</th><th>Expedido em</th><th>Ações</th></tr></thead>
+        <tbody id="tbLista"><tr><td colspan="10" class="vazio">Carregando...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CONFIG -->
+  <section id="config" class="aba">
+    <div class="card">
+      <label>URL do Grid (deixe como está se o app estiver hospedado no Grid)</label>
+      <input id="cfgApi" style="width:100%">
+      <label>Doc ID da Utility</label>
+      <input id="cfgDoc" style="width:100%">
+      <label>Prefixo do código do pallet</label>
+      <input id="cfgPrefixo">
+      <label>Operador (LDAP)</label>
+      <input id="cfgOperador">
+      <div style="margin-top:14px"><button class="btn vd" id="btnSalvarCfg">Salvar e conectar</button></div>
+      <div id="msgCfg" class="msg"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const cfg = Object.assign({ api: location.origin, docId: '', prefixo: 'PLT', operador: '' },
+  JSON.parse(localStorage.getItem('pallets_cfg') || '{}'));
+if (!cfg.docId) { const m = location.pathname.match(/\/d\/([0-9A-Za-z_-]+)/); if (m) cfg.docId = m[1]; }
+
+let ativo = null;   // { rec, volumes: [] }
+let todos = [];     // lista de pallets
+let ocupado = false;
+
+/* ---------- utilidades ---------- */
+const agora = () => new Date().toISOString();
+const fmt = s => s ? new Date(s).toLocaleString('pt-BR') : '-';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function msg(tipo, texto, el = '#msg') { const m = $(el); m.className = 'msg ' + tipo; m.textContent = texto; }
+let ctx;
+function bip(ok) {
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = ok ? 'sine' : 'square'; o.frequency.value = ok ? 880 : 220; g.gain.value = 0.15;
+    o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + (ok ? 0.12 : 0.4));
+  } catch (e) {}
+}
+
+/* ---------- API Grid ---------- */
+async function api(path, method = 'GET', body) {
+  const r = await fetch(cfg.api.replace(/\/$/, '') + '/api/v1' + path, {
+    method, credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (r.status === 204) return null;
+  const t = await r.text(); let j; try { j = t ? JSON.parse(t) : null; } catch { j = t; }
+  if (!r.ok) {
+    const d = j && j.detail ? (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)) : 'HTTP ' + r.status;
+    const e = new Error(d); e.status = r.status; throw e;
+  }
+  return j;
+}
+const U = () => '/utilities/' + cfg.docId + '/collections';
+const criar = (c, data) => api(`${U()}/${c}/records`, 'POST', { data }).then(r => r.record);
+const atualizar = (rec, mud) => api(`${U()}/${rec.collection}/records/${rec._id}`, 'PATCH',
+  { data: { ...rec.data, ...mud }, if_version: rec.version }).then(r => r.record);
+const excluir = rec => api(`${U()}/${rec.collection}/records/${rec._id}`, 'DELETE', { if_version: rec.version });
+
+async function buscar(c, field, value) {
+  let out = [], cursor = null, ant;
+  do {
+    const r = await api(`${U()}/${c}/records/search`, 'POST', { filters: [{ field, op: 'eq', value }], limit: 200, cursor });
+    out.push(...r.records); ant = cursor; cursor = r.cursor;
+  } while (cursor && cursor !== ant);
+  return out;
+}
+async function listar(c) {
+  let out = [], cursor = null, ant;
+  do {
+    const r = await api(`${U()}/${c}/records?limit=200` + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    out.push(...r.records); ant = cursor; cursor = r.cursor;
+  } while (cursor && cursor !== ant);
+  return out;
+}
+
+const SCHEMA = {
+  pallets: {
+    codigo: { type: 'string', required: true },
+    status: { type: 'select', required: true, options: ['montagem', 'fechado', 'expedido'] },
+    qtd_volumes: { type: 'number' },
+    doca: { type: 'string' }, destino: { type: 'string' }, responsavel: { type: 'string' },
+    aberto_em: { type: 'string' }, fechado_em: { type: 'string' }, expedido_em: { type: 'string' }
+  },
+  volumes: {
+    volume: { type: 'string', required: true },
+    pallet: { type: 'string', required: true },
+    lido_em: { type: 'string' }, lido_por: { type: 'string' }
+  }
+};
+async function prepararColecoes() {
+  for (const [name, fields] of Object.entries(SCHEMA)) {
+    try { await api(`${U()}/${name}`); }
+    catch (e) { if (e.status === 404) await api(U(), 'POST', { name, fields }); else throw e; }
+  }
+}
+
+/* ---------- montagem ---------- */
+async function abrirPallet(cod) {
+  let [rec] = await buscar('pallets', 'codigo', cod);
+  if (!rec) {
+    rec = await criar('pallets', { codigo: cod, status: 'montagem', qtd_volumes: 0, doca: '', destino: '',
+      responsavel: cfg.operador, aberto_em: agora(), fechado_em: '', expedido_em: '' });
+    msg('ok', `Pallet ${cod} criado.`);
+  } else if (rec.data.status === 'expedido') {
+    msg('erro', `Pallet ${cod} já foi expedido.`); bip(false); return;
+  } else if (rec.data.status === 'fechado') {
+    rec = await atualizar(rec, { status: 'montagem', fechado_em: '' });
+    msg('info', `Pallet ${cod} reaberto.`);
+  } else msg('info', `Pallet ${cod} retomado.`);
+  ativo = { rec, volumes: await buscar('volumes', 'pallet', cod) };
+  bip(true); renderAtivo();
+}
+
+async function salvarPallet(mud) {
+  try { ativo.rec = await atualizar(ativo.rec, mud); }
+  catch (e) {
+    if (e.status !== 409) throw e;
+    const [novo] = await buscar('pallets', 'codigo', ativo.rec.data.codigo);   // outro usuário alterou: recarrega e tenta de novo
+    ativo.rec = await atualizar(novo, mud);
+  }
+}
+
+async function addVolume(v) {
+  if (!ativo) { msg('erro', `Bipe primeiro um pallet (${cfg.prefixo}...).`); bip(false); return; }
+  const [ex] = await buscar('volumes', 'volume', v);
+  if (ex) {
+    msg('erro', ex.data.pallet === ativo.rec.data.codigo
+      ? `Volume ${v} já está neste pallet.` : `Volume ${v} já está no pallet ${ex.data.pallet}!`);
+    bip(false); return;
+  }
+  const r = await criar('volumes', { volume: v, pallet: ativo.rec.data.codigo, lido_em: agora(), lido_por: cfg.operador });
+  ativo.volumes.push(r);
+  await salvarPallet({ qtd_volumes: ativo.volumes.length });
+  msg('ok', `Volume ${v} adicionado (${ativo.volumes.length}).`); bip(true); renderAtivo();
+}
+
+async function removerVolume(id) {
+  const rec = ativo.volumes.find(x => x._id === id); if (!rec) return;
+  if (!confirm(`Remover o volume ${rec.data.volume}?`)) return;
+  await excluir(rec);
+  ativo.volumes = ativo.volumes.filter(x => x._id !== id);
+  await salvarPallet({ qtd_volumes: ativo.volumes.length });
+  msg('info', `Volume ${rec.data.volume} removido.`); renderAtivo();
+}
+
+async function fecharPallet() {
+  if (!ativo.volumes.length && !confirm('O pallet está vazio. Fechar mesmo assim?')) return;
+  await salvarPallet({ status: 'fechado', fechado_em: agora(), qtd_volumes: ativo.volumes.length });
+  msg('ok', `Pallet ${ativo.rec.data.codigo} fechado com ${ativo.volumes.length} volumes.`);
+  bip(true); ativo = null; renderAtivo();
+}
+
+function renderAtivo() {
+  const el = $('#ativo');
+  if (!ativo) { el.innerHTML = '<p class="vazio">Nenhum pallet ativo. Bipe um código de pallet para começar.</p>'; return; }
+  const d = ativo.rec.data;
+  const vols = [...ativo.volumes].sort((a, b) => (b.data.lido_em || '').localeCompare(a.data.lido_em || ''));
+  el.innerHTML = `
+    <div class="linha" style="justify-content:space-between">
+      <div><div class="grande">${esc(d.codigo)}</div><span class="tag ${d.status}">${d.status}</span>
+        &nbsp; <b>${vols.length}</b> volume(s)</div>
+      <div class="linha">
+        <div><label>Doca</label><input id="inDoca" value="${esc(d.doca)}" size="8"></div>
+        <div><label>Destino</label><input id="inDestino" value="${esc(d.destino)}" size="14"></div>
+        <button class="btn" id="btnSalvarInfo">Salvar</button>
+        <button class="btn vd" id="btnFechar">Fechar pallet</button>
+        <button class="btn cz" id="btnSair">Sair</button>
+      </div>
+    </div>
+    <table style="margin-top:14px">
+      <thead><tr><th>#</th><th>Volume</th><th>Lido em</th><th>Por</th><th></th></tr></thead>
+      <tbody>${vols.length ? vols.map((v, i) => `<tr><td>${vols.length - i}</td><td>${esc(v.data.volume)}</td>
+        <td>${fmt(v.data.lido_em)}</td><td>${esc(v.data.lido_por)}</td>
+        <td><button class="btn vm peq" data-rem="${v._id}">Remover</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="vazio">Nenhum volume bipado.</td></tr>'}</tbody>
+    </table>`;
+}
+
+$('#ativo').addEventListener('click', e => acao(async () => {
+  const t = e.target;
+  if (t.dataset.rem) await removerVolume(t.dataset.rem);
+  else if (t.id === 'btnFechar') await fecharPallet();
+  else if (t.id === 'btnSair') { ativo = null; renderAtivo(); }
+  else if (t.id === 'btnSalvarInfo') {
+    await salvarPallet({ doca: $('#inDoca').value.trim(), destino: $('#inDestino').value.trim() });
+    msg('ok', 'Informações salvas.'); renderAtivo();
+  }
+}));
+
+$('#scan').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const c = e.target.value.trim(); e.target.value = '';
+  if (!c) return;
+  acao(() => c.toUpperCase().startsWith(cfg.prefixo.toUpperCase()) ? abrirPallet(c.toUpperCase()) : addVolume(c));
+});
+
+async function acao(fn) {
+  if (ocupado) return; ocupado = true;
+  try { await fn(); }
+  catch (err) { msg('erro', 'Erro: ' + err.message); bip(false); }
+  finally { ocupado = false; if ($('#montagem').classList.contains('ativa')) $('#scan').focus(); }
+}
+
+/* ---------- lista ---------- */
+async function carregarLista() {
+  $('#tbLista').innerHTML = '<tr><td colspan="10" class="vazio">Carregando...</td></tr>';
+  try { todos = await listar('pallets'); renderLista(); }
+  catch (e) { $('#tbLista').innerHTML = `<tr><td colspan="10" class="vazio">Erro: ${esc(e.message)}</td></tr>`; }
+}
+function renderLista() {
+  const cnt = s => todos.filter(p => p.data.status === s).length;
+  $('#kMont').textContent = cnt('montagem'); $('#kFech').textContent = cnt('fechado'); $('#kExp').textContent = cnt('expedido');
+  $('#kVol').textContent = todos.reduce((a, p) => a + (Number(p.data.qtd_volumes) || 0), 0);
+  const q = $('#busca').value.trim().toLowerCase(), f = $('#filtro').value;
+  const lista = todos.filter(p => (!f || p.data.status === f) &&
+      (!q || [p.data.codigo, p.data.doca, p.data.destino, p.data.responsavel].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => (b.data.aberto_em || '').localeCompare(a.data.aberto_em || ''));
+  $('#tbLista').innerHTML = lista.length ? lista.map(p => { const d = p.data; return `<tr>
+    <td><b>${esc(d.codigo)}</b></td><td><span class="tag ${d.status}">${d.status}</span></td>
+    <td>${d.qtd_volumes || 0}</td><td>${esc(d.doca) || '-'}</td><td>${esc(d.destino) || '-'}</td><td>${esc(d.responsavel) || '-'}</td>
+    <td>${fmt(d.aberto_em)}</td><td>${fmt(d.fechado_em)}</td><td>${fmt(d.expedido_em)}</td>
+    <td>${d.status === 'fechado' ? `<button class="btn vd peq" data-exp="${p._id}">Expedir</button> ` : ''}
+        <button class="btn vm peq" data-del="${p._id}">Excluir</button></td></tr>`; }).join('')
+    : '<tr><td colspan="10" class="vazio">Nenhum pallet encontrado.</td></tr>';
+}
+$('#tbLista').addEventListener('click', async e => {
+  const t = e.target, p = todos.find(x => x._id === (t.dataset.exp || t.dataset.del)); if (!p) return;
+  try {
+    if (t.dataset.exp) {
+      if (!confirm(`Expedir o pallet ${p.data.codigo}?`)) return;
+      await atualizar(p, { status: 'expedido', expedido_em: agora() });
+    } else {
+      if (!confirm(`Excluir o pallet ${p.data.codigo} e todos os seus volumes?`)) return;
+      for (const v of await buscar('volumes', 'pallet', p.data.codigo)) await excluir(v);
+      await excluir(p);
+      if (ativo && ativo.rec._id === p._id) { ativo = null; renderAtivo(); }
+    }
+    await carregarLista();
+  } catch (err) { alert('Erro: ' + err.message); }
+});
+$('#busca').addEventListener('input', renderLista);
+$('#filtro').addEventListener('change', renderLista);
+$('#btnAtualizar').addEventListener('click', carregarLista);
+$('#btnCsv').addEventListener('click', async () => {
+  try {
+    const vols = await listar('volumes'); const mapa = Object.fromEntries(todos.map(p => [p.data.codigo, p.data]));
+    const linhas = [['pallet', 'status', 'doca', 'destino', 'volume', 'lido_em', 'lido_por', 'fechado_em', 'expedido_em']];
+    vols.forEach(v => { const p = mapa[v.data.pallet] || {};
+      linhas.push([v.data.pallet, p.status, p.doca, p.destino, v.data.volume, fmt(v.data.lido_em), v.data.lido_por, fmt(p.fechado_em), fmt(p.expedido_em)]); });
+    const csv = '\ufeff' + linhas.map(l => l.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `pallets_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  } catch (e) { alert('Erro: ' + e.message); }
+});
+
+/* ---------- config / abas ---------- */
+function preencherCfg() { $('#cfgApi').value = cfg.api; $('#cfgDoc').value = cfg.docId; $('#cfgPrefixo').value = cfg.prefixo; $('#cfgOperador').value = cfg.operador; }
+async function conectar(el = '#msg') {
+  if (!cfg.docId) { msg('erro', 'Informe o Doc ID na aba Configuração.', el); return false; }
+  try {
+    await prepararColecoes();
+    if (!cfg.operador) {
+      try { const me = await api('/me'); cfg.operador = me.ldap || me.username || me.caller_id || me.user_id || me.email || '';
+        localStorage.setItem('pallets_cfg', JSON.stringify(cfg)); preencherCfg(); } catch (e) {}
+    }
+    msg('ok', 'Conectado ao Grid. Pronto para bipar.' + (cfg.operador ? ' Operador: ' + cfg.operador : ''), el);
+    return true;
+  } catch (e) { msg('erro', 'Falha ao conectar: ' + e.message, el); return false; }
+}
+$('#btnSalvarCfg').addEventListener('click', async () => {
+  cfg.api = $('#cfgApi').value.trim() || location.origin; cfg.docId = $('#cfgDoc').value.trim();
+  cfg.prefixo = $('#cfgPrefixo').value.trim() || 'PLT'; cfg.operador = $('#cfgOperador').value.trim();
+  localStorage.setItem('pallets_cfg', JSON.stringify(cfg)); await conectar('#msgCfg');
+});
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('ativo', x === b));
+  document.querySelectorAll('.aba').forEach(s => s.classList.toggle('ativa', s.id === b.dataset.aba));
+  if (b.dataset.aba === 'lista') carregarLista();
+  if (b.dataset.aba === 'montagem') $('#scan').focus();
+}));
+document.addEventListener('click', e => {
+  if ($('#montagem').classList.contains('ativa') && !e.target.closest('input,select,button,textarea')) $('#scan').focus();
+});
+
+preencherCfg(); renderAtivo(); $('#scan').focus();
+conectar();
+</script>
+</body>
+</html>
